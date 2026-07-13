@@ -1,0 +1,41 @@
+# 谱聚类图像分割配置
+# 运行: python3 spectral_segment.py config.yaml
+
+io:
+  raw_dir: raw
+  mask_dir: mask
+  out_dir: output
+
+clustering:
+  downsample_size: [100, 100]
+  alpha: 3.0
+  n_neighbors: 20
+  n_clusters: 2
+  affinity: rbf
+  eigen_solver: arpack
+  assign_labels: kmeans
+  random_state: 42
+
+color_space:
+  mode: RGB
+  lab_weights: [0.5, 1.0, 10.0]
+  rgb_weights: [0.1, 1.0, 3.0]
+  hsv_weights: [1.0, 1.0, 1.0]
+  rgb_fix: true
+  rgb_chroma_floor: 0.08
+  auto_weights: true          # 逐图自动计算权重 (基于中心vs边缘对比度)
+  auto_center_ratio: 0.20     # 中心区域占比
+  auto_border_width: 0.20     # 边缘条带宽度
+  auto_threshold: 0.05         # 差异门限
+  auto_min_std: 0.02          # 标准差下限 (防治diff过于接近)
+  auto_high_weight: 2.0       # 高分通道权重
+  auto_low_weight: 0.2        # 低分通道权重
+
+postprocess:
+  min_area_ratio: 0.003
+  dilate_radius: 6
+  clean_mode: morphology
+
+runtime:
+  files: []             # 空=全部; 填文件名则只处理指定图片, 如 ["aircraft.png", "bear.png"]
+  diagnostics: true     # 生成诊断图表
