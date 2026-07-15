@@ -8,10 +8,35 @@
 pip install numpy scipy scikit-learn Pillow pyyaml matplotlib
 
 # 放入图片到 raw/，然后：
-python3 spectral_segment.py
+python3 spectral_segment.py          # sklearn 版 (ARPACK, 快速精确)
+python3 spectral_segment_mannual.py  # 手动版 (幂法, PDF合规)
 ```
 
 **推荐配置**：RGB 色彩空间 + 色度归一化 + 自动权重 = 开箱即用。
+
+## 两个版本
+
+| 版本 | 文件 | 配置 | 核心算法 | 用途 |
+|------|------|------|---------|------|
+| sklearn 版 | `spectral_segment.py` | `config.yaml` | sklearn + ARPACK + KNN 图 | 快速实验、参数调优 |
+| 手动版 | `spectral_segment_mannual.py` | `manual_config.yaml` | 幂法 + 手动 k-means + KNN 图 | 课程作业 (禁用特征值库) |
+
+### 手动版对应 PDF 四个问题
+
+| 问题 | 函数 | 说明 |
+|------|------|------|
+| **问题1** | `problem1_load_downsample` | 下采样到 100×100 + 高斯模糊 |
+| **问题2** | `problem2_build_graph` | 构建 KNN 相似图 (RBF 核 + 标准化特征) |
+| **问题3** | `problem3_power_method` | 幂法求第二小特征值对应向量 (去膨胀, 收敛保证) |
+| **问题4** | `problem4_kmeans_1d` | 对 Fiedler 向量做 k-means(k=2) 聚类 |
+
+两个版本共用预处理管线：`build_features` + `auto_weights` + `StandardScaler` + 通道权重，仅核心求解器不同。结果对标：
+
+| 图片 | sklearn (ARPACK) | manual (幂法) |
+|------|-----------------|---------------|
+| aircraft | fg=8.8% | fg=10.8% |
+| bear | fg=28.6% | fg=31.4% |
+| sheep | fg=13.2% | fg=15.2% |
 
 ## 算法流程
 
@@ -82,19 +107,17 @@ python3 spectral_segment.py
 
 ```
 CS_Homework/
-├── config.yaml              # 所有参数（核心配置文件）
-├── spectral_segment.py      # 主脚本
+├── config.yaml              # sklearn 版配置文件
+├── spectral_segment.py      # sklearn 版主脚本
+├── manual_config.yaml       # 手动版配置文件
+├── spectral_segment_mannual.py  # 手动版主脚本 (幂法, PDF合规)
 ├── lab_viewer.py            # LAB/RGB/HSV 色彩空间可视化调试器
 ├── raw/                     # 输入：原始图片
-├── mask/                    # 输出：二值掩码（白=前景）
-├── output/                  # 输出：可视化 + 诊断图
-│   ├── *_viz.png            # 原图 | 叠加 | 掩码 三合一
-│   ├── *_mask.png           # 掩码副本
-│   ├── *_clusters.png       # 原始聚类标签
-│   ├── *_channels.png       # 像素级通道热力图
-│   ├── *_hist.png           # 特征分布直方图
-│   ├── *_embed.png          # 谱嵌入散点图
-│   └── *_importance.png     # 通道重要性柱状图
+├── mask/                    # sklearn 版输出：二值掩码
+├── output/                  # sklearn 版输出：可视化 + 诊断图
+├── mask_manual/             # 手动版输出：二值掩码
+├── output_manual/           # 手动版输出：中间图 + 分割三合一
+├── readme.txt               # PDF 提交说明
 └── README.md
 ```
 

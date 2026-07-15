@@ -1,0 +1,53 @@
+# 谱聚类图像分割 —— 手动实现版配置
+# 结构与 sklearn 版 (config.yaml) 对齐, 仅核心算法替换为手工幂法
+# 运行: python3 spectral_segment_mannual.py manual_config.yaml
+
+io:
+  raw_dir: raw
+  out_dir: output_manual
+  mask_dir: mask_manual
+
+# ===== 预处理参数 (与 sklearn 版完全一致) =====
+clustering:
+  downsample_size: [100, 100]    # 下采样分辨率
+  alpha: 3.0                     # 空间坐标权重 (越大分割越连续)
+  n_neighbors: 20                # (保留, 手动版目前用局部图)
+  n_clusters: 2
+  random_state: 42
+
+color_space:
+  mode: RGB                      # LAB / RGB / HSV
+  lab_weights: [0.5, 1.0, 10.0]  # StandardScaler 后施加
+  rgb_weights: [1.0, 1.0, 1.0]
+  hsv_weights: [1.0, 1.0, 1.0]
+  rgb_fix: true                  # 色度归一化 (与 sklearn 一致)
+  rgb_chroma_floor: 0.08         # 暗像素底限
+  auto_weights: true             # 逐图自动权重
+  auto_center_ratio: 0.20
+  auto_border_width: 0.20
+  auto_threshold: 0.05
+  auto_min_std: 0.02
+  auto_high_weight: 2.0
+  auto_low_weight: 0.2
+
+# ===== 图构建 (手动实现) =====
+graph:
+  n_neighbors: 20               # KNN (与 sklearn 一致)
+  sigma: 1.0                    # RBF 核带宽 (对应 sklearn gamma=1.0)
+  threshold: 0.01               # 边权重下限
+
+# ===== 幂法 (问题3) =====
+solver:
+  max_iters: 20000              # 最大迭代数 (低度图间隙更小)
+  tol: 1.0e-8
+  seed: 42
+
+# ===== 后处理 =====
+postprocess:
+  min_area_ratio: 0.006
+  dilate_radius: 4
+  clean_mode: morphology
+
+runtime:
+  files: []                      # 空=全部
+  save_intermediate: true        # 保存问题1/3中间图
