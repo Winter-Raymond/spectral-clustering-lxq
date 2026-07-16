@@ -543,12 +543,26 @@ def spectral_segment(image_path, name, cfg):
 
     mask_fullres = upsample_mask(mask_2d, original_size)
 
+    # 保存后处理前原始掩码
+    mask_raw = Image.fromarray((mask_2d * 255).astype(np.uint8)).resize(original_size, Image.NEAREST)
+    mask_raw.save(os.path.join(io["out_dir"], f"{name}_mask_raw.png"))
+
     n_pixels = original_size[0] * original_size[1]
     if pp["clean_mode"] == "morphology":
         mask_fullres = morphology_clean(mask_fullres, pp["dilate_radius"], pp["min_area_ratio"])
     else:
         min_area = max(1, int(n_pixels * pp["min_area_ratio"]))
         mask_fullres = remove_small_regions(mask_fullres, min_area)
+
+    # 保存后处理前/后对比图
+    mask_raw_arr = np.array(mask_raw)
+    mask_clean_arr = mask_fullres
+    border_strip = np.zeros((mask_clean_arr.shape[0], 4, 3), dtype=np.uint8)
+    mask_raw_rgb = np.stack([mask_raw_arr]*3, axis=-1).astype(np.uint8)
+    mask_clean_rgb = np.stack([mask_clean_arr]*3, axis=-1).astype(np.uint8)
+    cmp = np.hstack([mask_raw_rgb, border_strip, mask_clean_rgb])
+    Image.fromarray(cmp).save(os.path.join(io["out_dir"], f"{name}_mask_cmp.png"))
+
     mask_img = Image.fromarray(mask_fullres)
     mask_img.save(os.path.join(io["mask_dir"], f"{name}_mask.png"))
     mask_img.save(os.path.join(io["out_dir"], f"{name}_mask.png"))

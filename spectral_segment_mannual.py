@@ -35,7 +35,7 @@ def load_config(path="manual_config.yaml"):
         },
         "graph": {"n_neighbors": 20, "sigma": 1.0, "threshold": 0.01},
         "solver": {"max_iters": 10000, "tol": 1e-8, "seed": 42},
-        "postprocess": {"min_area_ratio": 0.003, "dilate_radius": 4, "clean_mode": "morphology"},
+        "postprocess": {"min_area_ratio": 0.003, "dilate_radius": 6, "clean_mode": "morphology"},
         "runtime": {"files": [], "save_intermediate": True},
     }
 
@@ -206,18 +206,23 @@ def determine_foreground(labels_2d):
     return labels_2d[h // 2, w // 2]
 
 
-def clean_mask(mask2d, min_area_ratio, dilate_radius):
+def clean_mask(mask2d, min_area_ratio, dilate_radius, erode_radius=0):
     mask = (mask2d > 0).astype(np.uint8); h, w = mask.shape; min_area = max(1, int(h * w * min_area_ratio))
     if dilate_radius > 0:
-        se = generate_binary_structure(2, 1); struct = se
-        for _ in range(dilate_radius - 1): struct = binary_dilation(struct, se)
-        mask = binary_dilation(mask, structure=struct).astype(np.uint8)
+        se = generate_binary_structure(2, 1)
+        for _ in range(dilate_radius):
+            mask = binary_dilation(mask, structure=se).astype(np.uint8)
     lab, num = cc_label(mask); sizes = np.bincount(lab.ravel())
     for i in range(1, num + 1):
         if sizes[i] < min_area: mask[lab == i] = 0
     bg = (mask == 0).astype(np.uint8); lab_b, num_b = cc_label(bg); sizes_b = np.bincount(lab_b.ravel())
     for i in range(1, num_b + 1):
         if sizes_b[i] < min_area: mask[lab_b == i] = 1
+    if erode_radius > 0:
+        se_e = generate_binary_structure(2, 1)
+        for _ in range(erode_radius):
+            mask = binary_dilation((mask == 0).astype(np.uint8), structure=se_e).astype(np.uint8)
+            mask = (mask == 0).astype(np.uint8)
     return mask
 
 
@@ -281,11 +286,73 @@ def segment_one(image_path, name, cfg):
     labels_2d = labels.reshape(h, w)
     fg = determine_foreground(labels_2d)
     mask2d = (labels_2d == fg).astype(np.uint8)
-    mask2d = clean_mask(mask2d, pp["min_area_ratio"], pp["dilate_radius"])
-    labels_clean = np.where(mask2d > 0, fg, 1 - fg)
+
+    # 保存后处理前的原始掩码
+    mask_raw = mask2d.copy()
+    mask_raw_full = Image.fromarray(mask_raw * 255).resize(original_size, Image.NEAREST)
+    mask_raw_full.save(os.path.join(io["out_dir"], f"{name}_mask_raw.png"))
+
+    # 后处理分步: 膨胀连接 → 面积过滤 → 腐蚀收紧
+    h, w = mask2d.shape
+    min_area = max(1, int(h * w * pp["min_area_ratio"]))
+    dilate_r = pp.get("dilate_radius", 0)         # 先膨胀连接碎片
+    erode_r = pp.get("erode_radius", 0)            # 后腐蚀收紧边缘
+
+    # 步骤1: 膨胀 (连接碎片)
+    mask_dilate = mask2d.copy()
+    if dilate_r > 0:
+        se = generate_binary_structure(2, 1)
+        for _ in range(dilate_r):
+            mask_dilate = binary_dilation(mask_dilate, structure=se).astype(np.uint8)
+    mask_dilate_full = Image.fromarray(mask_dilate * 255).resize(original_size, Image.NEAREST)
+    mask_dilate_full.save(os.path.join(io["out_dir"], f"{name}_mask_dilate.png"))
+
+    # 步骤2: 面积过滤 (前景小块 + 背景小洞)
+    mask_area = mask_dilate.copy()
+    lab, num = cc_label(mask_area); sizes = np.bincount(lab.ravel())
+    for i in range(1, num + 1):
+        if sizes[i] < min_area: mask_area[lab == i] = 0
+    bg = (mask_area == 0).astype(np.uint8); lab_b, num_b = cc_label(bg); sizes_b = np.bincount(lab_b.ravel())
+    for i in range(1, num_b + 1):
+        if sizes_b[i] < min_area: mask_area[lab_b == i] = 1
+    mask_area_full = Image.fromarray(mask_area * 255).resize(original_size, Image.NEAREST)
+    mask_area_full.save(os.path.join(io["out_dir"], f"{name}_mask_area.png"))
+
+    # 步骤3: 腐蚀 (收紧膨胀造成的边缘外扩)
+    mask_clean = mask_area.copy()
+    if erode_r > 0:
+        se = generate_binary_structure(2, 1)
+        for _ in range(erode_r):
+            bg = (mask_clean == 0).astype(np.uint8)
+            mask_clean = binary_dilation(bg, structure=se).astype(np.uint8)
+            mask_clean = (mask_clean == 0).astype(np.uint8)
+
+    labels_clean = np.where(mask_clean > 0, fg, 1 - fg)
     mask_full = save_segmentation(img, labels_clean, fg, original_size, io["out_dir"], name)
 
+    # 保存后处理前/后对比图 (原始 | 膨胀 | 面积过滤 | 腐蚀)
+    from PIL import Image as PILImage
+    def to_rgb(arr): return np.stack([arr]*3, axis=-1).astype(np.uint8)
+    def resize(m): return np.asarray(PILImage.fromarray(m*255).resize(original_size, PILImage.NEAREST))
+    r_raw = to_rgb(resize(mask_raw))
+    r_dil = to_rgb(resize(mask_dilate))
+    r_area = to_rgb(resize(mask_area))
+    r_final = to_rgb(mask_full)
+    sep = np.zeros((r_raw.shape[0], 3, 3), dtype=np.uint8)
+    cmp = np.hstack([r_raw, sep, r_dil, sep, r_area, sep, r_final])
+    PILImage.fromarray(cmp).save(os.path.join(io["out_dir"], f"{name}_mask_cmp.png"))
+
     Image.fromarray(mask_full.astype(np.uint8)).save(os.path.join(io["mask_dir"], f"{name}_mask.png"))
+
+    # SAM 精修 (可选)
+    if cfg.get("sam", {}).get("enabled", False):
+        try:
+            from sam_refine import sam_refine
+            mask_path = os.path.join(io["mask_dir"], f"{name}_mask.png")
+            sam_refine(image_path, mask_path, mask_path, cfg["sam"]["checkpoint"])
+            mask_full = np.asarray(Image.open(mask_path))
+        except Exception as e:
+            print(f"  [SAM] 精修失败: {e}")
 
     fg_pct = (mask_full > 127).mean() * 100
     print(f"  [完成] {name}: 前景={fg_pct:.1f}% | 总耗时={time.time() - t0 + 0.0:.2f}s\n")

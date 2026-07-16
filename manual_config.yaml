@@ -44,10 +44,15 @@ solver:
 
 # ===== 后处理 =====
 postprocess:
-  min_area_ratio: 0.006
-  dilate_radius: 4
+  min_area_ratio: 0.008
+  dilate_radius: 2
+  erode_radius: 2            # 膨胀连接后轻微腐蚀收紧边缘
   clean_mode: morphology
 
 runtime:
   files: []                      # 空=全部
   save_intermediate: true        # 保存问题1/3中间图
+
+sam:
+  enabled: true                  # SAM 精修开关
+  checkpoint: models/sam_vit_b_01ec64.pth
